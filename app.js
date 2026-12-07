@@ -9,6 +9,7 @@ import userRoutes from "./routes/userRoutes.js";
 import authRoutes from "./routes/authRoutes.js";
 import checkAuth from "./middlewares/authMiddleware.js";
 import { connectDB } from "./config/db.js";
+import { isCloudinaryConfigured } from "./config/cloudinary.js";
 
 const PORT = process.env.PORT || 4000;
 const COOKIE_SECRET = process.env.COOKIE_SECRET || "mysecretkey12345";
@@ -19,7 +20,6 @@ await connectDB();
 
 const app = express();
 
-// Required behind Render / Railway / Nginx reverse proxies for Secure cookies
 app.set("trust proxy", 1);
 
 const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173")
@@ -49,7 +49,10 @@ app.get("/", (req, res) => {
 });
 
 app.get("/health", (req, res) => {
-  res.status(200).json({ status: "healthy" });
+  res.status(200).json({
+    status: "healthy",
+    storage: isCloudinaryConfigured() ? "cloudinary" : "local",
+  });
 });
 
 app.use("/directory", checkAuth, directoryRoutes);
