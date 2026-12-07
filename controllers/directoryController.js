@@ -2,6 +2,7 @@ import Directory from "../models/directoryModel.js";
 import { rm } from "fs/promises";
 import path from "path";
 import File from "../models/fileModel.js";
+import cloudinary, { isCloudinaryConfigured } from "../config/cloudinary.js";
 
 const getStorageDir = () =>
   path.resolve(process.env.STORAGE_DIR || "./storage");
@@ -117,7 +118,7 @@ export const deleteDirectory = async (req, res, next) => {
 
     async function getDirectoryContents(dirId) {
       let files = await File.find({ parentDirId: dirId })
-        .select("extension")
+        .select("extension cloudinaryPublicId cloudinaryResourceType")
         .lean();
       let directories = await Directory.find({ parentDirId: dirId })
         .select("_id")
@@ -136,11 +137,30 @@ export const deleteDirectory = async (req, res, next) => {
 
     const { files, directories } = await getDirectoryContents(id);
     const storageDir = getStorageDir();
+    const cloudEnabled = isCloudinaryConfigured();
 
-    for (const { _id, extension } of files) {
-      await rm(path.join(storageDir, `${_id.toString()}${extension}`), {
-        force: true,
+    if (cloudEnabled) {
+      cloudinary.config({
+        cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+        api_key: process.env.CLOUDINARY_API_KEY,
+        api_secret: process.env.CLOUDINARY_API_SECRET,
+        secure: true,
       });
+    }
+
+    for (const file of files) {
+      if (file.cloudinaryPublicId && cloudEnabled) {
+        await cloudinary.uploader
+          .destroy(file.cloudinaryPublicId, {
+            resource_type: file.cloudinaryResourceType || "raw",
+          })
+          .catch((err) => console.error("Cloudinary delete warning:", err));
+      } else {
+        await rm(
+          path.join(storageDir, `${file._id.toString()}${file.extension}`),
+          { force: true }
+        );
+      }
     }
 
     if (files.length > 0) {
