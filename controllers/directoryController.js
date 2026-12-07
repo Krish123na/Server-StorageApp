@@ -2,6 +2,7 @@ import Directory from "../models/directoryModel.js";
 import { rm } from "fs/promises";
 import path from "path";
 import File from "../models/fileModel.js";
+import ShareLink from "../models/shareLinkModel.js";
 import cloudinary, { isCloudinaryConfigured } from "../config/cloudinary.js";
 
 const getStorageDir = () =>
@@ -17,9 +18,32 @@ export const getDirectoryById = async (req, res, next) => {
     }).lean();
 
     if (!directoryData) {
-      return res
-        .status(404)
-        .json({ error: "Directory not found or you do not have access to it!" });
+      return res.status(404).json({
+        error: "Directory not found or you do not have access to it!",
+      });
+    }
+
+    // Build breadcrumb chain from first subfolder below root down to current directory
+    const pathChain = [];
+    let currentDir = directoryData;
+    const visited = new Set();
+
+    while (
+      currentDir &&
+      currentDir.parentDirId &&
+      !visited.has(currentDir._id.toString())
+    ) {
+      visited.add(currentDir._id.toString());
+      pathChain.unshift({
+        id: currentDir._id,
+        name: currentDir.name,
+      });
+      currentDir = await Directory.findOne({
+        _id: currentDir.parentDirId,
+        userId: user._id,
+      })
+        .select("_id name parentDirId")
+        .lean();
     }
 
     const files = await File.find({
@@ -34,8 +58,18 @@ export const getDirectoryById = async (req, res, next) => {
 
     return res.status(200).json({
       ...directoryData,
-      files: files.map((file) => ({ ...file, id: file._id })),
-      directories: directories.map((dir) => ({ ...dir, id: dir._id })),
+      path: pathChain,
+      files: files.map((file) => ({
+        ...file,
+        id: file._id,
+        size: file.size ?? null,
+        createdAt: file.createdAt || file._id.getTimestamp(),
+      })),
+      directories: directories.map((dir) => ({
+        ...dir,
+        id: dir._id,
+        createdAt: dir.createdAt || dir._id.getTimestamp(),
+      })),
     });
   } catch (err) {
     next(err);
@@ -164,9 +198,9 @@ export const deleteDirectory = async (req, res, next) => {
     }
 
     if (files.length > 0) {
-      await File.deleteMany({
-        _id: { $in: files.map(({ _id }) => _id) },
-      });
+      const fileIds = files.map(({ _id }) => _id);
+      await ShareLink.deleteMany({ fileId: { $in: fileIds } }).catch(() => {});
+      await File.deleteMany({ _id: { $in: fileIds } });
     }
 
     await Directory.deleteMany({
