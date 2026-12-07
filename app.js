@@ -7,6 +7,7 @@ import directoryRoutes from "./routes/directoryRoutes.js";
 import fileRoutes from "./routes/fileRoutes.js";
 import userRoutes from "./routes/userRoutes.js";
 import authRoutes from "./routes/authRoutes.js";
+import shareRoutes from "./routes/shareRoutes.js";
 import checkAuth from "./middlewares/authMiddleware.js";
 import { connectDB } from "./config/db.js";
 import { isCloudinaryConfigured } from "./config/cloudinary.js";
@@ -59,10 +60,13 @@ app.use("/directory", checkAuth, directoryRoutes);
 app.use("/file", checkAuth, fileRoutes);
 app.use("/user", userRoutes);
 app.use("/auth", authRoutes);
+app.use("/share", shareRoutes);
 
 app.use((err, req, res, next) => {
   console.error(err);
-  res.status(err.status || 500).json({ error: err.message || "Something went wrong!" });
+  res
+    .status(err.status || 500)
+    .json({ error: err.message || "Something went wrong!" });
 });
 
 app.listen(PORT, () => {
