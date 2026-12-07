@@ -1,26 +1,39 @@
-import {model, Schema} from "mongoose";
+import { model, Schema } from "mongoose";
 
-const fileSchema = new Schema({
-     name: {
-          type: String, 
-          required: true
-     },
-     extension: {
-          type: String, 
-          required: true,
-     },
-     userId: {
-          type: Schema.Types.ObjectId,
-          required: true,
-     },
-     parentDirId: {
-          type: Schema.Types.ObjectId,
-          ref: "Directory",
-     },
-}, 
-{
-     strict: "throw"
-}
+const fileSchema = new Schema(
+  {
+    name: {
+      type: String,
+      required: true,
+    },
+    extension: {
+      type: String,
+      default: "",
+    },
+    userId: {
+      type: Schema.Types.ObjectId,
+      required: true,
+    },
+    parentDirId: {
+      type: Schema.Types.ObjectId,
+      ref: "Directory",
+    },
+    cloudinaryUrl: {
+      type: String,
+      default: "",
+    },
+    cloudinaryPublicId: {
+      type: String,
+      default: "",
+    },
+    cloudinaryResourceType: {
+      type: String,
+      default: "",
+    },
+  },
+  {
+    strict: "throw",
+  }
 );
 
 const File = model("File", fileSchema);
