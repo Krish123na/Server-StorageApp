@@ -5,6 +5,7 @@ import { Readable } from "stream";
 import mime from "mime-types";
 import File from "../models/fileModel.js";
 import Directory from "../models/directoryModel.js";
+import ShareLink from "../models/shareLinkModel.js";
 import cloudinary, { isCloudinaryConfigured } from "../config/cloudinary.js";
 
 const getStorageDir = () =>
@@ -12,8 +13,29 @@ const getStorageDir = () =>
 
 function getCloudinaryResourceType(extension) {
   const ext = (extension || "").toLowerCase();
-  const imageExts = [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".svg", ".ico", ".avif", ".tiff"];
-  const videoExts = [".mp4", ".mov", ".avi", ".mkv", ".webm", ".mp3", ".wav", ".ogg", ".m4a"];
+  const imageExts = [
+    ".jpg",
+    ".jpeg",
+    ".png",
+    ".gif",
+    ".webp",
+    ".bmp",
+    ".svg",
+    ".ico",
+    ".avif",
+    ".tiff",
+  ];
+  const videoExts = [
+    ".mp4",
+    ".mov",
+    ".avi",
+    ".mkv",
+    ".webm",
+    ".mp3",
+    ".wav",
+    ".ogg",
+    ".m4a",
+  ];
   if (imageExts.includes(ext)) return "image";
   if (videoExts.includes(ext)) return "video";
   return "raw";
@@ -34,10 +56,12 @@ export const uploadFile = async (req, res, next) => {
     const rawFilename = req.headers.filename || "untitled";
     const filename = decodeURIComponent(rawFilename);
     const extension = path.extname(filename);
+    const declaredSize = Number(req.headers["content-length"]);
 
     const insertedFile = await File.create({
       extension,
       name: filename,
+      size: Number.isFinite(declaredSize) ? declaredSize : null,
       parentDirId: parentDirData._id,
       userId: req.user._id,
     });
@@ -92,15 +116,22 @@ export const uploadFile = async (req, res, next) => {
             insertedFile.cloudinaryPublicId = result.public_id;
             insertedFile.cloudinaryResourceType =
               result.resource_type || resourceType;
+            if (typeof result.bytes === "number") {
+              insertedFile.size = result.bytes;
+            }
             await insertedFile.save();
 
             if (!res.headersSent) {
-              return res.status(201).json({ message: "File Uploaded to Cloud" });
+              return res
+                .status(201)
+                .json({ message: "File Uploaded to Cloud" });
             }
           } catch (dbErr) {
             console.error("DB save after Cloudinary upload failed:", dbErr);
             if (!res.headersSent) {
-              return res.status(500).json({ error: "Failed to save file record" });
+              return res
+                .status(500)
+                .json({ error: "Failed to save file record" });
             }
           }
         }
@@ -156,9 +187,15 @@ export const uploadFile = async (req, res, next) => {
       }
     });
 
-    writeStream.on("finish", () => {
-      if (!cleanedUp && !res.headersSent) {
-        res.status(201).json({ message: "File Uploaded" });
+    writeStream.on("finish", async () => {
+      if (!cleanedUp) {
+        await File.updateOne(
+          { _id: insertedFile._id },
+          { size: writeStream.bytesWritten }
+        ).catch(() => {});
+        if (!res.headersSent) {
+          res.status(201).json({ message: "File Uploaded" });
+        }
       }
     });
 
@@ -183,12 +220,28 @@ export const getFile = async (req, res, next) => {
     const isDownload = req.query.action === "download";
 
     if (fileData.cloudinaryUrl) {
-      const upstream = await fetch(fileData.cloudinaryUrl);
+      const fetchHeaders = {};
+      if (req.headers.range) {
+        fetchHeaders.Range = req.headers.range;
+      }
+
+      const upstream = await fetch(fileData.cloudinaryUrl, {
+        headers: fetchHeaders,
+      });
       if (!upstream.ok || !upstream.body) {
         return res
           .status(404)
           .json({ error: "File could not be fetched from cloud storage!" });
       }
+
+      if (upstream.status === 206) {
+        res.status(206);
+        const contentRange = upstream.headers.get("content-range");
+        if (contentRange) res.setHeader("Content-Range", contentRange);
+      }
+
+      const acceptRanges = upstream.headers.get("accept-ranges");
+      if (acceptRanges) res.setHeader("Accept-Ranges", acceptRanges);
 
       const contentType =
         mime.lookup(fileData.name) ||
@@ -293,6 +346,7 @@ export const deleteFile = async (req, res, next) => {
       await rm(filePath, { force: true });
     }
 
+    await ShareLink.deleteMany({ fileId: fileData._id }).catch(() => {});
     await fileData.deleteOne();
     return res.status(200).json({ message: "File Deleted Successfully" });
   } catch (err) {
