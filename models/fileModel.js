@@ -10,6 +10,10 @@ const fileSchema = new Schema(
       type: String,
       default: "",
     },
+    size: {
+      type: Number,
+      default: null,
+    },
     userId: {
       type: Schema.Types.ObjectId,
       required: true,
@@ -33,6 +37,7 @@ const fileSchema = new Schema(
   },
   {
     strict: "throw",
+    timestamps: true,
   }
 );
 
